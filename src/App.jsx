@@ -3069,6 +3069,9 @@ export default function App() {
           </div>
         </footer>
       )}
+      <AIConcierge
+        hidden={isCheckoutFlow || showLookupModal || showBookingModal || paymentModal.open}
+      />
     </div>
   );
 }
