@@ -47,6 +47,197 @@ const getLatestBookingForEmail = (email) => {
   }
 };
 
+const sanitizePayloadForReport = (payload = {}) => {
+  const {
+    guestName,
+    guestEmail,
+    guestPhone,
+    holderName,
+    cardNumber,
+    cvv,
+    ...safeFields
+  } = payload;
+
+  return {
+    ...safeFields,
+    ...(guestEmail ? { hasGuestEmail: true } : {}),
+    ...(guestPhone ? { hasGuestPhone: true } : {}),
+  };
+};
+
+const reportApiIntegrationError = ({ endpoint, payload, status, data, err }) => {
+  const report = {
+    endpoint,
+    payload: sanitizePayloadForReport(payload),
+    httpStatus: status ?? "NETWORK_OR_CORS_ERROR",
+    responseMessage:
+      data?.message ||
+      data?.error ||
+      err?.message ||
+      "Request failed before receiving a valid response body.",
+  };
+  console.error("[Elan API Integration Error]", report);
+  return report;
+};
+
+const RECOMMENDATION_CATEGORY_FILTERS = [
+  { key: "All", label: "All" },
+  { key: "restaurant", label: "Restaurants" },
+  { key: "attraction", label: "Attractions" },
+  { key: "shopping", label: "Shopping" },
+  { key: "entertainment", label: "Entertainment" },
+  { key: "wellness", label: "Wellness" },
+];
+
+const DEFAULT_RECOMMENDATION_IMAGES = {
+  restaurant:
+    "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1000&q=80",
+  wellness:
+    "https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1000&q=80",
+  attraction:
+    "https://images.unsplash.com/photo-1564399579883-451a5d44ec08?auto=format&fit=crop&w=1000&q=80",
+  entertainment:
+    "https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&fit=crop&w=1000&q=80",
+  shopping:
+    "https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=1000&q=80",
+};
+
+const normalizeRecommendationCategoryKey = (category) => {
+  const raw = String(category || "")
+    .trim()
+    .toLowerCase();
+  if (!raw) return "attraction";
+  if (raw === "restaurants" || raw === "restaurant" || raw === "dining") {
+    return "restaurant";
+  }
+  if (raw === "attractions" || raw === "attraction" || raw === "culture") {
+    return "attraction";
+  }
+  if (raw === "shopping" || raw === "retail") {
+    return "shopping";
+  }
+  if (raw === "entertainment" || raw === "arts" || raw === "gallery") {
+    return "entertainment";
+  }
+  if (raw === "wellness" || raw === "spa") {
+    return "wellness";
+  }
+  return raw;
+};
+
+const formatCategoryLabel = (category) => {
+  const key = normalizeRecommendationCategoryKey(category);
+  const labelMap = {
+    restaurant: "Restaurant",
+    attraction: "Attraction",
+    shopping: "Shopping",
+    entertainment: "Entertainment",
+    wellness: "Wellness",
+  };
+  if (labelMap[key]) return labelMap[key];
+  const str = String(category || "Local Highlight").trim();
+  return str.charAt(0).toUpperCase() + str.slice(1);
+};
+
+const getRecommendationPlaceholderImage = (categoryKey, name = "") => {
+  const lowerName = String(name).toLowerCase();
+  if (lowerName.includes("red door")) {
+    return "https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&fit=crop&w=1000&q=80";
+  }
+  if (lowerName.includes("ocean basket")) {
+    return "https://images.unsplash.com/photo-1559339352-11d035aa65de?auto=format&fit=crop&w=1000&q=80";
+  }
+  if (lowerName.includes("cactus")) {
+    return "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=1000&q=80";
+  }
+  return (
+    DEFAULT_RECOMMENDATION_IMAGES[categoryKey] ||
+    DEFAULT_RECOMMENDATION_IMAGES.attraction
+  );
+};
+
+const normalizeRecommendation = (rec, idx) => {
+  const categoryKey = normalizeRecommendationCategoryKey(rec.category || rec.type);
+  const name = rec.name || rec.title || `Recommendation ${idx + 1}`;
+  const validApiImage =
+    typeof rec.imageUrl === "string" && rec.imageUrl.trim().length > 0
+      ? rec.imageUrl.trim()
+      : "";
+
+  return {
+    id: String(rec.id ?? rec._id ?? `rec-${idx + 1}`),
+    name,
+    categoryKey,
+    category: formatCategoryLabel(rec.category || rec.type),
+    description: rec.description || "",
+    location: rec.location || "Victoria Island, Lagos, Nigeria",
+    image: validApiImage || getRecommendationPlaceholderImage(categoryKey, name),
+  };
+};
+
+const DEFAULT_RECOMMENDATIONS = [
+  {
+    id: "6b019c0e997488b780367ed0",
+    name: "Cactus Restaurant",
+    categoryKey: "restaurant",
+    category: "Restaurant",
+    description:
+      "A restaurant offering a selection of meals, pastries and refreshments in Victoria Island.",
+    location: "Victoria Island, Lagos, Nigeria",
+    image: getRecommendationPlaceholderImage("restaurant", "Cactus Restaurant"),
+  },
+  {
+    id: "6b019c0e997488b780367ed1",
+    name: "Terra Kulture",
+    categoryKey: "attraction",
+    category: "Attraction",
+    description:
+      "A cultural centre featuring Nigerian art, theatre performances and cultural experiences.",
+    location: "Victoria Island, Lagos, Nigeria",
+    image: getRecommendationPlaceholderImage("attraction", "Terra Kulture"),
+  },
+  {
+    id: "6b019c0e997488b780367ed2",
+    name: "Mega Plaza",
+    categoryKey: "shopping",
+    category: "Shopping",
+    description:
+      "A shopping destination offering retail stores and a variety of products.",
+    location: "Victoria Island, Lagos, Nigeria",
+    image: getRecommendationPlaceholderImage("shopping", "Mega Plaza"),
+  },
+  {
+    id: "6b019c0e997488b780367ed3",
+    name: "Red Door Gallery",
+    categoryKey: "entertainment",
+    category: "Entertainment",
+    description:
+      "An art gallery showcasing contemporary Nigerian and African artwork.",
+    location: "Victoria Island, Lagos, Nigeria",
+    image: getRecommendationPlaceholderImage("entertainment", "Red Door Gallery"),
+  },
+  {
+    id: "6b019c0e997488b780367ed4",
+    name: "ORIKI Spa",
+    categoryKey: "wellness",
+    category: "Wellness",
+    description:
+      "A wellness destination offering spa treatments and relaxation experiences.",
+    location: "Victoria Island, Lagos, Nigeria",
+    image: getRecommendationPlaceholderImage("wellness", "ORIKI Spa"),
+  },
+  {
+    id: "6b019c0e997488b780367ed5",
+    name: "Ocean Basket",
+    categoryKey: "restaurant",
+    category: "Restaurant",
+    description:
+      "A seafood restaurant offering a selection of fish, prawns and other seafood dishes.",
+    location: "Victoria Island, Lagos, Nigeria",
+    image: getRecommendationPlaceholderImage("restaurant", "Ocean Basket"),
+  },
+];
+
 const AMENITIES = [
   {
     title: "Spa Retreat",
@@ -536,6 +727,18 @@ const stripTimestamp = (dateValue) => {
   return str.split("T")[0].split(" ")[0];
 };
 
+const buildExpectedArrivalIso = (checkInDate, arrivalTimeLabel) => {
+  const cleanDate = stripTimestamp(checkInDate) || getTodayDateString();
+  const slot = ARRIVAL_TIME_SLOTS[arrivalTimeLabel] || { hour: 14 };
+  const hours = String(slot.hour).padStart(2, "0");
+  const localDateTime = new Date(`${cleanDate}T${hours}:00:00`);
+
+  if (Number.isNaN(localDateTime.getTime())) {
+    return `${cleanDate}T${hours}:00:00.000Z`;
+  }
+  return localDateTime.toISOString();
+};
+
 const formatDateRangeSlash = (checkIn, checkOut) => {
   const start = stripTimestamp(checkIn);
   const end = stripTimestamp(checkOut) || start;
@@ -608,7 +811,14 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const navRef = useRef(null);
 
-  // Guest reviews carousel scroll position indicator
+  const [recommendations, setRecommendations] = useState(
+    DEFAULT_RECOMMENDATIONS
+  );
+  const [selectedRecommendations, setSelectedRecommendations] = useState([]);
+  const [recommendationCategoryFilter, setRecommendationCategoryFilter] =
+    useState("All");
+  const [isLoadingRecommendations, setIsLoadingRecommendations] = useState(false);
+
   const [reviewSlideIndex, setReviewSlideIndex] = useState(0);
   const reviewsTrackRef = useRef(null);
 
@@ -624,7 +834,6 @@ export default function App() {
   const [maxPriceFilter, setMaxPriceFilter] = useState("All");
   const [recommendSort, setRecommendSort] = useState("Recommended");
 
-  // Booking, validation & payment states
   const [guestInfo, setGuestInfo] = useState({
     fullName: "",
     email: "",
@@ -642,15 +851,13 @@ export default function App() {
     cvv: "",
   });
 
-  // Payment confirmation / error modal states
   const [paymentModal, setPaymentModal] = useState({
     open: false,
-    status: "success", // "success" | "error"
+    status: "success",
     errorMessage: "",
   });
   const [copiedId, setCopiedId] = useState(false);
 
-  // Email-only booking lookup modal state
   const [showLookupModal, setShowLookupModal] = useState(false);
   const [lookupForm, setLookupForm] = useState({
     guestEmail: "",
@@ -659,6 +866,8 @@ export default function App() {
   const [lookupError, setLookupError] = useState("");
   const [isLookingUp, setIsLookingUp] = useState(false);
 
+  const [isSubmittingConcierge, setIsSubmittingConcierge] = useState(false);
+
   useEffect(() => {
     let isMounted = true;
 
@@ -666,10 +875,16 @@ export default function App() {
       setIsLoadingRooms(true);
       try {
         const res = await fetch(`${API_BASE_URL}/rooms`);
+        const data = await res.json().catch(() => ({}));
         if (!res.ok) {
+          reportApiIntegrationError({
+            endpoint: "GET /rooms",
+            payload: {},
+            status: res.status,
+            data,
+          });
           throw new Error(`Rooms request failed with status ${res.status}`);
         }
-        const data = await res.json();
         const rawRooms = Array.isArray(data)
           ? data
           : data.rooms || data.data || [];
@@ -707,13 +922,54 @@ export default function App() {
           });
         }
       } catch (err) {
+        reportApiIntegrationError({
+          endpoint: "GET /rooms",
+          payload: {},
+          err,
+        });
         console.warn("Falling back to local rooms data:", err.message);
       } finally {
         if (isMounted) setIsLoadingRooms(false);
       }
     };
 
+    const loadRecommendations = async () => {
+      setIsLoadingRecommendations(true);
+      try {
+        const res = await fetch(`${API_BASE_URL}/recommendations`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          reportApiIntegrationError({
+            endpoint: "GET /recommendations",
+            payload: {},
+            status: res.status,
+            data,
+          });
+          return;
+        }
+        const rawItems = Array.isArray(data)
+          ? data
+          : Array.isArray(data.data)
+          ? data.data
+          : Array.isArray(data.recommendations)
+          ? data.recommendations
+          : [];
+        if (isMounted && rawItems.length > 0) {
+          setRecommendations(rawItems.map(normalizeRecommendation));
+        }
+      } catch (err) {
+        reportApiIntegrationError({
+          endpoint: "GET /recommendations",
+          payload: {},
+          err,
+        });
+      } finally {
+        if (isMounted) setIsLoadingRecommendations(false);
+      }
+    };
+
     loadRooms();
+    loadRecommendations();
     return () => {
       isMounted = false;
     };
@@ -737,6 +993,22 @@ export default function App() {
   const handleNavClick = (action) => {
     setMenuOpen(false);
     action();
+  };
+
+  const toggleRecommendationSelection = (rec) => {
+    setSelectedRecommendations((prev) => {
+      const exists = prev.includes(rec.id);
+      const updated = exists
+        ? prev.filter((item) => item !== rec.id)
+        : [...prev, rec.id];
+      setBookedToast(
+        exists
+          ? `Removed ${rec.name} from local picks`
+          : `Selected ${rec.name} (${rec.category})`
+      );
+      setTimeout(() => setBookedToast(""), 3000);
+      return updated;
+    });
   };
 
   const openRoomDetail = (room) => {
@@ -779,6 +1051,92 @@ export default function App() {
     } catch {
       setCopiedId(true);
       setTimeout(() => setCopiedId(false), 2000);
+    }
+  };
+
+  const submitPreArrivalCheckIn = async ({
+    referenceCode,
+    guestEmailAddress,
+    checkInDate,
+    arrivalTimeLabel,
+    arrivingGuestsCount,
+  }) => {
+    const payload = {
+      bookingReference: referenceCode,
+      guestEmail: guestEmailAddress,
+      expectedArrivalTime: buildExpectedArrivalIso(checkInDate, arrivalTimeLabel),
+      numberOfArrivingGuests: arrivingGuestsCount,
+    };
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/check-ins`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        reportApiIntegrationError({
+          endpoint: "POST /check-ins",
+          payload,
+          status: res.status,
+          data,
+        });
+      }
+    } catch (err) {
+      reportApiIntegrationError({
+        endpoint: "POST /check-ins",
+        payload,
+        err,
+      });
+    }
+  };
+
+  const handleConciergeRequest = async (
+    requestMessage = "Guest help & concierge inquiry"
+  ) => {
+    if (isSubmittingConcierge) return;
+    setIsSubmittingConcierge(true);
+    const payload = {
+      bookingReference: bookingRef,
+      requestType: "assistance",
+      message: requestMessage,
+    };
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/concierge/requests`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        reportApiIntegrationError({
+          endpoint: "POST /concierge/requests",
+          payload,
+          status: res.status,
+          data,
+        });
+        setBookedToast(
+          "Concierge line: reservations@elanhotels.com or +234 800 123 4567"
+        );
+      } else {
+        setBookedToast(
+          data.message || "Concierge request logged. Our team will assist shortly."
+        );
+      }
+    } catch (err) {
+      reportApiIntegrationError({
+        endpoint: "POST /concierge/requests",
+        payload,
+        err,
+      });
+      setBookedToast(
+        "Need help? Contact reservations@elanhotels.com or call +234 800 123 4567"
+      );
+    } finally {
+      setIsSubmittingConcierge(false);
+      setTimeout(() => setBookedToast(""), 6000);
     }
   };
 
@@ -946,11 +1304,13 @@ export default function App() {
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        const message =
-          data.message ||
-          data.error ||
-          "Could not complete reservation request. Please try again.";
-        setBookingValidationFlags([message]);
+        const report = reportApiIntegrationError({
+          endpoint: "POST /bookings",
+          payload: requestBody,
+          status: res.status,
+          data,
+        });
+        setBookingValidationFlags([report.responseMessage]);
         return;
       }
 
@@ -976,9 +1336,22 @@ export default function App() {
       setLookupForm({ guestEmail: requestBody.guestEmail });
       setCopiedId(false);
       setShowBookingModal(true);
+
+      await submitPreArrivalCheckIn({
+        referenceCode: String(serverRef),
+        guestEmailAddress: requestBody.guestEmail,
+        checkInDate: latestRecord.checkIn,
+        arrivalTimeLabel: guestInfo.arrivalNote,
+        arrivingGuestsCount: requestBody.numberOfGuests,
+      });
     } catch (err) {
+      const report = reportApiIntegrationError({
+        endpoint: "POST /bookings",
+        payload: requestBody,
+        err,
+      });
       setBookingValidationFlags([
-        `Network error while creating booking: ${err.message}`,
+        `Network error while creating booking: ${report.responseMessage}`,
       ]);
     } finally {
       setIsSubmittingBooking(false);
@@ -999,19 +1372,27 @@ export default function App() {
         ? bookingRef
         : "");
 
+    const lookupPayload = {
+      bookingReference: resolvedRef,
+      guestEmail: email,
+    };
+
     try {
       const res = await fetch(`${API_BASE_URL}/bookings/lookup`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          bookingReference: resolvedRef,
-          guestEmail: email,
-        }),
+        body: JSON.stringify(lookupPayload),
       });
 
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
+        reportApiIntegrationError({
+          endpoint: "POST /bookings/lookup",
+          payload: lookupPayload,
+          status: res.status,
+          data,
+        });
         if (cachedBooking) {
           setLookupResult({
             ...cachedBooking,
@@ -1060,6 +1441,11 @@ export default function App() {
           guestInfo.arrivalNote,
       });
     } catch (err) {
+      reportApiIntegrationError({
+        endpoint: "POST /bookings/lookup",
+        payload: lookupPayload,
+        err,
+      });
       if (cachedBooking) {
         setLookupResult({
           ...cachedBooking,
@@ -1097,8 +1483,20 @@ export default function App() {
   const grandTotal = subtotalAmount + serviceTax;
   const formatNaira = (amount) => `₦${Math.round(amount).toLocaleString()}`;
 
+  const selectedRecommendationItems = recommendations.filter((rec) =>
+    selectedRecommendations.includes(rec.id)
+  );
+  const selectedSpotsSummaryText =
+    selectedRecommendationItems.length > 0
+      ? selectedRecommendationItems.map((item) => item.name).join(", ")
+      : "None selected";
+
   const handleDownloadReceipt = () => {
     const cached = getLatestBookingForEmail(guestInfo.email);
+    const chosenSpots = selectedRecommendationItems
+      .map((r) => `${r.name} (${r.category})`)
+      .join(", ");
+
     const receiptText = [
       "==========================================",
       "          ELAN HOTELS - BOOKING RECEIPT",
@@ -1109,6 +1507,7 @@ export default function App() {
       `Guest Email:     ${guestInfo.email || cached?.guestEmail || "N/A"}`,
       `Guest Phone:     ${guestInfo.phone || "N/A"}`,
       `Room / Suite:    ${selectedRoom?.title || cached?.roomTitle || "Suite"}`,
+      `Curated Spots:   ${chosenSpots || "None selected"}`,
       `Check In Date:   ${formatDateRangeSlash(
         searchForm.checkIn,
         searchForm.checkOut
@@ -1188,6 +1587,11 @@ export default function App() {
     return items;
   })();
 
+  const filteredRecommendations = recommendations.filter((rec) => {
+    if (recommendationCategoryFilter === "All") return true;
+    return rec.categoryKey === recommendationCategoryFilter;
+  });
+
   const selectedRoomAvailability = checkRoomAvailability(
     selectedRoom,
     searchForm,
@@ -1202,7 +1606,15 @@ export default function App() {
     <div className="page-wrapper">
       {bookedToast && <div className="booking-toast">✓ {bookedToast}</div>}
 
-      {/* Top Navigation */}
+      <AIConcierge
+        hidden={
+          isCheckoutFlow ||
+          showLookupModal ||
+          showBookingModal ||
+          paymentModal.open
+        }
+      />
+
       <header
         ref={navRef}
         className={`navbar ${activeScreen !== "home" ? "navbar-teal" : ""}`}
@@ -1222,47 +1634,49 @@ export default function App() {
             />
           </button>
 
-          {isCheckoutFlow ? (
-            <div className="nav-links open">
-              <button
-                type="button"
-                className="nav-item"
-                onClick={() => {
-                  setLookupError("");
-                  setLookupResult(null);
-                  setShowLookupModal(true);
-                }}
-              >
-                Find Booking
-              </button>
-              <button
-                type="button"
-                className="nav-item"
-                onClick={() => {
-                  setBookedToast(
-                    "Need help? Contact reservations@elanhotels.com or call +234 800 123 4567"
-                  );
-                  setTimeout(() => setBookedToast(""), 6000);
-                }}
-              >
-                Need Help?
-              </button>
-            </div>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="hamburger-btn"
-                aria-label={
-                  menuOpen ? "Close navigation menu" : "Open navigation menu"
-                }
-                aria-expanded={menuOpen}
-                onClick={() => setMenuOpen((prev) => !prev)}
-              >
-                {menuOpen ? "✕" : "☰"}
-              </button>
+          <button
+            type="button"
+            className="hamburger-btn"
+            aria-label={
+              menuOpen ? "Close navigation menu" : "Open navigation menu"
+            }
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((prev) => !prev)}
+          >
+            {menuOpen ? "✕" : "☰"}
+          </button>
 
-              <nav className={`nav-links ${menuOpen ? "open" : ""}`}>
+          <nav className={`nav-links ${menuOpen ? "open" : ""}`}>
+            {isCheckoutFlow ? (
+              <>
+                <button
+                  type="button"
+                  className="nav-item"
+                  onClick={() =>
+                    handleNavClick(() => {
+                      setLookupError("");
+                      setLookupResult(null);
+                      setShowLookupModal(true);
+                    })
+                  }
+                >
+                  Find Booking
+                </button>
+                <button
+                  type="button"
+                  className="nav-item"
+                  disabled={isSubmittingConcierge}
+                  onClick={() =>
+                    handleNavClick(() =>
+                      handleConciergeRequest("Guest assistance during checkout")
+                    )
+                  }
+                >
+                  {isSubmittingConcierge ? "Connecting..." : "Need Help?"}
+                </button>
+              </>
+            ) : (
+              <>
                 <button
                   type="button"
                   className={`nav-item ${
@@ -1309,13 +1723,12 @@ export default function App() {
                 >
                   Book a Stay
                 </button>
-              </nav>
-            </>
-          )}
+              </>
+            )}
+          </nav>
         </div>
       </header>
 
-      {/* SCREEN 1: HOME */}
       {activeScreen === "home" && (
         <>
           <section className="hero">
@@ -1503,7 +1916,6 @@ export default function App() {
         </>
       )}
 
-      {/* SCREEN 2: OUR ROOMS CATALOG */}
       {activeScreen === "rooms" && (
         <section className="catalog-page">
           <div className="sticky-search-strip">
@@ -1643,11 +2055,164 @@ export default function App() {
                 </article>
               ))}
             </div>
+
+            <div
+              className="section-header"
+              id="curated-recommendations"
+              style={{ marginTop: "64px" }}
+            >
+              <h2>Curated Local Recommendations</h2>
+              <p>
+                {isLoadingRecommendations
+                  ? "Loading local recommendations..."
+                  : "Explore and select places guests can visit around Victoria Island."}
+              </p>
+            </div>
+
+            <div
+              className="curated-paid-sticky-note"
+              role="note"
+              aria-label="Curated recommendations paid service notice"
+              style={{
+                position: "sticky",
+                top: "84px",
+                zIndex: 15,
+                marginBottom: "20px",
+                padding: "10px 16px",
+                borderRadius: "10px",
+                backgroundColor: "#fffbeb",
+                border: "1px solid #f59e0b",
+                boxShadow: "0 4px 12px rgba(0, 0, 0, 0.06)",
+                fontSize: "0.9rem",
+                color: "#78350f",
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+              }}
+            >
+              <span aria-hidden="true">📌</span>
+              <span>
+                <strong>Note:</strong> Curated local recommendations and
+                concierge bookings are <strong>not free</strong>—dining, spa
+                treatments, entry fees, shopping, and transport are billed at
+                the venue/guest expense.
+              </span>
+            </div>
+
+            <div
+              className="filter-bar"
+              role="group"
+              aria-label="Filter recommendations by category"
+              style={{ marginBottom: "24px", flexWrap: "wrap", gap: "10px" }}
+            >
+              {RECOMMENDATION_CATEGORY_FILTERS.map((cat) => {
+                const isActive = recommendationCategoryFilter === cat.key;
+                return (
+                  <button
+                    key={cat.key}
+                    type="button"
+                    aria-pressed={isActive}
+                    className={isActive ? "btn-teal btn-sm" : "clear-filters"}
+                    style={{
+                      borderRadius: "999px",
+                      padding: "8px 16px",
+                    }}
+                    onClick={() => setRecommendationCategoryFilter(cat.key)}
+                  >
+                    {cat.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="rooms-grid catalog-grid">
+              {filteredRecommendations.map((rec) => {
+                const isSelected = selectedRecommendations.includes(rec.id);
+                return (
+                  <article
+                    key={rec.id}
+                    className={`room-card catalog-card clickable ${
+                      isSelected ? "selected" : ""
+                    }`}
+                    style={{
+                      outline: isSelected ? "2px solid #0f5c5e" : "none",
+                    }}
+                    onClick={() => toggleRecommendationSelection(rec)}
+                  >
+                    <div className="room-image-wrap">
+                      <img
+                        src={rec.image}
+                        alt={rec.name}
+                        onError={(e) => {
+                          e.currentTarget.onerror = null;
+                          e.currentTarget.src = getRecommendationPlaceholderImage(
+                            rec.categoryKey,
+                            rec.name
+                          );
+                        }}
+                      />
+                    </div>
+                    <div className="room-info">
+                      <h3>{rec.name}</h3>
+                      <p className="room-specs">
+                        {rec.category} • {rec.location}
+                      </p>
+                      {rec.description && (
+                        <p className="room-specs">{rec.description}</p>
+                      )}
+                      <div className="catalog-card-footer">
+                        <span>{rec.category}</span>
+                        <button
+                          type="button"
+                          className="btn-teal btn-xs"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleRecommendationSelection(rec);
+                          }}
+                        >
+                          {isSelected ? "Selected" : "Select Spot"}
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            {selectedRecommendationItems.length > 0 && (
+              <div
+                style={{
+                  marginTop: "24px",
+                  padding: "14px 18px",
+                  borderRadius: "10px",
+                  backgroundColor: "#f0f9f9",
+                  border: "1px solid rgba(15, 92, 94, 0.25)",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                }}
+              >
+                <div>
+                  <strong>
+                    Selected Local Choices ({selectedRecommendationItems.length}):
+                  </strong>{" "}
+                  <span>{selectedSpotsSummaryText}</span>
+                </div>
+                <button
+                  type="button"
+                  className="clear-filters"
+                  onClick={() => setSelectedRecommendations([])}
+                >
+                  Clear selections
+                </button>
+              </div>
+            )}
           </div>
         </section>
       )}
 
-      {/* SCREEN 3: ROOM DETAIL */}
       {activeScreen === "detail" && selectedRoom && (
         <section className="detail-page">
           <div className="container">
@@ -1729,7 +2294,6 @@ export default function App() {
         </section>
       )}
 
-      {/* SCREEN 4: GUEST DETAILS / PERSONAL INFORMATION */}
       {activeScreen === "checkout" && selectedRoom && (
         <section className="checkout-page">
           <div className="container">
@@ -1896,6 +2460,10 @@ export default function App() {
                     <strong>{searchForm.guests}</strong>
                   </div>
                   <div className="summary-row">
+                    <span>Curated Spots</span>
+                    <strong>{selectedSpotsSummaryText}</strong>
+                  </div>
+                  <div className="summary-row">
                     <span>Room Rate</span>
                     <strong>
                       {selectedRoom.price} × {nightsCount}{" "}
@@ -1918,7 +2486,6 @@ export default function App() {
         </section>
       )}
 
-      {/* EMAIL-ONLY BOOKING LOOKUP MODAL */}
       {showLookupModal && (
         <div
           className="booking-modal-backdrop"
@@ -1995,7 +2562,6 @@ export default function App() {
         </div>
       )}
 
-      {/* BOOKING REQUEST CONFIRMATION MODAL */}
       {showBookingModal && (
         <div
           className="booking-modal-backdrop"
@@ -2043,7 +2609,6 @@ export default function App() {
         </div>
       )}
 
-      {/* PAYMENT CONFIRMATION / ERROR MODAL */}
       {paymentModal.open && (
         <div
           className="booking-modal-backdrop"
@@ -2137,7 +2702,6 @@ export default function App() {
         </div>
       )}
 
-      {/* SCREEN 5: COMPLETE PAYMENT */}
       {activeScreen === "payment" && selectedRoom && (
         <section className="checkout-page">
           <div className="container">
@@ -2341,6 +2905,10 @@ export default function App() {
                     </strong>
                   </div>
                   <div className="summary-row">
+                    <span>Curated Spots</span>
+                    <strong>{selectedSpotsSummaryText}</strong>
+                  </div>
+                  <div className="summary-row">
                     <span>Room Subtotal</span>
                     <strong>{formatNaira(subtotalAmount)}</strong>
                   </div>
@@ -2383,7 +2951,6 @@ export default function App() {
         </section>
       )}
 
-      {/* GLOBAL FOOTER (Hidden on Guest Details & Payment Screens) */}
       {!isCheckoutFlow && (
         <footer className="footer" id="footer">
           <div className="container footer-grid">
@@ -2502,9 +3069,6 @@ export default function App() {
           </div>
         </footer>
       )}
-      <AIConcierge
-        hidden={isCheckoutFlow || showLookupModal || showBookingModal || paymentModal.open}
-      />
     </div>
   );
 }
